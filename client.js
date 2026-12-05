@@ -791,12 +791,15 @@ window.__ModuleLoader__.load({
        */
       let regions = []
 
-      /** Labels for the four provider routes; the value stays the route id. */
+      /** Labels for the five provider routes; the value stays the route id. */
       const REGION_LABELS = {
         workbuddy: '国内（workbuddy）',
         'workbuddy-global': '国际（workbuddy-global）',
         qoder: '国内（qoder）',
         'qoder-global': '国际（qoder-global）',
+        // WPS 灵犀 has no domestic/international split, so it is not labelled
+        // with the 国内/国际 wording the other four use.
+        'wps-lingxi': 'WPS 灵犀',
       }
 
       /**
@@ -839,12 +842,16 @@ window.__ModuleLoader__.load({
 
       /** Vendor groups, matched against the friendly name (raw id as fallback). */
       const MODEL_GROUPS = [
+        // Plan/mode entries are not models of any vendor; keep them first so
+        // they do not land in whichever vendor group their wording resembles.
+        ['模式', /模式|^plan[_-]/i],
         ['腾讯混元', /混元|^hy\d/i],
         ['DeepSeek', /deepseek/i],
         ['GLM（智谱）', /glm/i],
         ['Kimi', /kimi/i],
         ['Qwen（通义）', /qwen/i],
         ['MiniMax', /minimax/i],
+        ['豆包（Doubao）', /doubao|seed/i],
         ['其他', /.*/],
       ]
       const groupOf = (id, label) => {
@@ -853,17 +860,48 @@ window.__ModuleLoader__.load({
         return '其他'
       }
 
+      /**
+       * Credit multiplier that the connect plugins append to their display
+       * names — `· ~0.12x` from WPS 灵犀, `· x0.29` from WorkBuddy.
+       *
+       * The model dropdown is a picker, not a price list, so this suffix is
+       * stripped before rendering. `__models` still returns the raw string.
+       */
+      const MULTIPLIER_SUFFIX = /\s*[·|]\s*(?:[~≈]?\s*\d*\.?\d+\s*[x×]|[x×]\s*\d*\.?\d+)\s*$/iu
+
       /** Rebuild the model dropdown for the region currently selected. */
       const fillModels = (preferredModel) => {
         const provider = regionInput.value
         const region = regions.find((entry) => entry.provider === provider)
         const models = region && Array.isArray(region.models) ? region.models : []
+        /**
+         * Names the provider reported, keyed by raw id.
+         *
+         * The provider is the authority on what its own models are called
+         * (WPS 灵犀 alone publishes sixteen of them, with upstream badges and
+         * Chinese product names). `MODEL_LABELS` therefore only fills the gaps
+         * for ids a provider reports as a bare id, so a new upstream model shows
+         * up readable without a page release.
+         *
+         * Both connect plugins append their credit multiplier to the display
+         * name (`DeepSeek V4.1 Flash · ~0.12x`, `Hy4 · x0.29`). The dropdown is
+         * a picker, not a price list, so that suffix is stripped here; the raw
+         * reported string is still what `__models` returns.
+         */
+        const reported = new Map()
+        if (region && Array.isArray(region.entries)) {
+          for (const entry of region.entries) {
+            if (entry && typeof entry.id === 'string' && typeof entry.name === 'string' && entry.name !== '') {
+              reported.set(entry.id, entry.name.replace(MULTIPLIER_SUFFIX, '').trim())
+            }
+          }
+        }
         modelInput.textContent = ''
         // Group by vendor with <optgroup>; option text is "友好名 (原始ID)"
         // while the stored value remains the raw id — no API/cfg change.
         const grouped = new Map()
         for (const id of models) {
-          const label = MODEL_LABELS[id] || id
+          const label = reported.get(id) || MODEL_LABELS[id] || id
           const group = groupOf(id, label)
           if (!grouped.has(group)) grouped.set(group, [])
           grouped.get(group).push({ id, label })

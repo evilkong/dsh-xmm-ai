@@ -12,6 +12,7 @@
  *   - "workbuddy-global"  (dsh-connect-workbuddy, international)
  *   - "qoder"             (dsh-connect-qoder, CN / domestic)
  *   - "qoder-global"      (dsh-connect-qoder, international)
+ *   - "wps-lingxi"        (dsh-connect-lingxi, WPS 灵犀)
  *
  * A request may name `provider/model`, a bare model id (resolved against the
  * live catalogs), or nothing at all — in which case the configured default
@@ -30,11 +31,18 @@ const WORKBUDDY_GLOBAL = 'workbuddy-global'
 const QODER_CN = 'qoder'
 const QODER_GLOBAL = 'qoder-global'
 /**
+ * WPS 灵犀 registers one single route for the whole service — unlike
+ * workbuddy/qoder it has no domestic/international split, so there is exactly
+ * one id here and the region dropdown shows it as one item.
+ */
+const WPS_LINGXI = 'wps-lingxi'
+/**
  * Every provider route this API may dispatch through, in catalog-priority
  * order. `dsh-connect-workbuddy` registers the first two, `dsh-connect-qoder`
- * the last two; a profile may have only some of them enabled.
+ * the next two, `dsh-connect-lingxi` the last one; a profile may have only some
+ * of them enabled.
  */
-const PROVIDERS = [WORKBUDDY_CN, WORKBUDDY_GLOBAL, QODER_CN, QODER_GLOBAL]
+const PROVIDERS = [WORKBUDDY_CN, WORKBUDDY_GLOBAL, QODER_CN, QODER_GLOBAL, WPS_LINGXI]
 /** The id a client may put in `model` to mean "use the configured default". */
 const DEFAULT_MODEL_ALIAS = 'default'
 /** Fixed prefix this bundle's host rows live under; every route path is derived from it. */
@@ -117,7 +125,7 @@ function normalizeApiPath(value) {
 /**
  * Accept a provider route id, or fall back to the built-in default.
  *
- * Only the four routes this API serves are valid: a region the plugin cannot
+ * Only the routes this API serves are valid: a region the plugin cannot
  * dispatch through would make the default model unusable.
  */
 function normalizeDefaultProvider(value, { strict = false } = {}) {
@@ -159,7 +167,7 @@ const MODEL_REF_PATTERN = /^[A-Za-z0-9._:-]+(?:\/[A-Za-z0-9._:-]+)?$/
 /**
  * Split a request `model` value into `{ provider, model }`.
  *
- * Only the four providers this API serves are treated as prefixes; anything
+ * Only the providers this API serves are treated as prefixes; anything
  * else stays part of the model id, so a model legitimately named `foo/bar`
  * survives. `provider` is undefined when the caller did not name one.
  */
@@ -861,12 +869,19 @@ export function apply(ctx, config) {
             models = []
           }
           const ids = []
+          // Display names as the provider itself reports them. Guessing product
+          // names in the page would go stale the moment an upstream catalog
+          // changes, so the page prefers these and only falls back to its own
+          // table for ids it knows better than the provider does.
+          const entries = []
           for (const model of models ?? []) {
             if (typeof model?.id !== 'string' || !model.id) continue
             ids.push(model.id)
+            const name = typeof model.name === 'string' && model.name.trim() !== '' ? model.name.trim() : ''
+            entries.push(name === '' || name === model.id ? { id: model.id } : { id: model.id, name })
             options.push({ value: `${provider}/${model.id}`, label: `${model.id} · ${provider}`, provider })
           }
-          regions.push({ provider, count: ids.length, models: ids })
+          regions.push({ provider, count: ids.length, models: ids, entries })
         }
         const cfg = currentConfig()
         json(res, 200, {

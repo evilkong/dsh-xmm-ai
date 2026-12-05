@@ -1,6 +1,6 @@
 # dsh-xmm-ai
 
-把 DeepSeek Harness 中由 **dsh 系列插件**（`dsh-connect-workbuddy`、`dsh-connect-qoder`）接入的模型，对外开放成 **OpenAI 兼容的 HTTP 接口**，并在 DSH 设置里提供一个可视化配置页。
+把 DeepSeek Harness 中由 **dsh 系列插件**（`dsh-connect-workbuddy`、`dsh-connect-qoder`、`dsh-connect-lingxi`）接入的模型，对外开放成 **OpenAI 兼容的 HTTP 接口**，并在 DSH 设置里提供一个可视化配置页。
 
 插件本身不直接连接上游厂商：所有请求都通过 Harness 的 LLM 服务（`ctx.llm.stream`）转发，因此复用同一套已登录账号、积分池、模型目录与推理配置。
 
@@ -9,6 +9,7 @@
 - 已安装并启用至少一个 `dsh-connect-*` 插件，并已登录可用：
   - `dsh-connect-workbuddy` —— 国内 `workbuddy` / 国际 `workbuddy-global`
   - `dsh-connect-qoder` —— 国内 `qoder` / 国际 `qoder-global`
+  - `dsh-connect-lingxi` —— `wps-lingxi`（WPS 灵犀，只有这一个路由，不分国内外）
 - 没有任何可用 provider 时，接口会返回明确错误。
 
 ## 安装
@@ -36,7 +37,7 @@
 | 启用接口 | 关闭后所有 API 路由返回 503，配置页仍可访问。 |
 | 路径前缀 | OpenAI 路由前缀，默认 `/v1`；其后自动接 `/models` 与 `/chat/completions`。改前缀不影响旧路径。 |
 | API Key 列表 | 可自由增减多行，每行一个 Key，并可为每个 Key 填写备注（如「手机」「服务器 A」）。每个 Key 都能用 `Authorization: Bearer <key>` 调用。全部留空表示不鉴权。支持「＋添加 Key」「🎲生成」随机 Key 和「✕删除」单行。 |
-| 默认模型 | 请求未指定 `model` 或填 `default` 时使用。分两步选：先选**区域**（`workbuddy` / `workbuddy-global` / `qoder` / `qoder-global`），再从该区域的模型列表里选**模型**。点「刷新模型」重新读取已启用的 `dsh-connect-*` 插件。默认 `workbuddy` + `deepseek-v4.1-flash`。 |
+| 默认模型 | 请求未指定 `model` 或填 `default` 时使用。分两步选：先选**区域**（`workbuddy` / `workbuddy-global` / `qoder` / `qoder-global` / `wps-lingxi`），再从该区域的模型列表里选**模型**。点「刷新模型」重新读取已启用的 `dsh-connect-*` 插件。默认 `workbuddy` + `deepseek-v4.1-flash`。 |
 | 允许远程客户端 | 默认关闭（仅本机回环访问）。开启后接受来自网络的请求，请只在可信网络启用。 |
 | 固定端口 | 填一个端口（如 `18080`）让插件另外监听该端口，接口地址固定不变；填 `0` 则关闭，使用宿主端口。 |
 | 在左侧菜单显示入口 | 关闭后左侧菜单不再显示本插件入口；设置入口和固定端口接口不受影响。保存后即时生效。 |
@@ -72,8 +73,10 @@ DSH 桌面版启动时硬编码传 `--port 0`，所以宿主 Web 服务每次启
 | 请求里的 `model` | 行为 |
 |---|---|
 | 省略 / 空串 / `default` | 使用配置页的**默认模型** |
-| `qoder/qfmodel` 这类 `provider/model` | 按前缀直接路由到该 provider |
+| `qoder/qfmodel`、`wps-lingxi/kimi-k3` 这类 `provider/model` | 按前缀直接路由到该 provider |
 | 裸 id（如 `qfmodel`） | 在当前已启用的 provider 目录里查找归属；多家都有时优先配置的默认区域 |
+
+> 裸 id 有撞车的情况：`deepseek-v4.1-flash`、`mimo-v2.6-pro`、`kimi-k3.1-pro` 同时出现在 `workbuddy` 和 `wps-lingxi` 的目录里。默认区域是 `workbuddy` 时，裸 `deepseek-v4.1-flash` 走 workbuddy；要明确走灵犀就写 `wps-lingxi/deepseek-v4.1-flash`。灵犀的 `GLM-5.3` 与 workbuddy 的 `glm-5.3` 大小写不同，是两个独立 id。
 
 `/models` 会额外返回一个 `id: "default"` 的虚拟条目，`resolved` 字段给出它实际使用的 `区域/模型`，便于客户端直接填 `default`。
 
@@ -86,7 +89,7 @@ from openai import OpenAI
 
 client = OpenAI(
     base_url="http://127.0.0.1:60369/plugins/dsh-xmm-ai/v1",
-    api_key="xmm-workbuddy-local",  # 与配置页里的某个 Key 一致
+    api_key="xmm-local",  # 与配置页里的某个 Key 一致
 )
 
 # 不传 model 也行：会用配置页里的默认模型
